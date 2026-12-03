@@ -249,7 +249,7 @@ footer{padding:32px var(--gr) 32px var(--gl);border-top:1px solid var(--line)}
       <div id="chartWrap">
         <div id="phases" class="phases"></div>
         <div class="fig"><svg id="chart" role="img" aria-label="Weekly mileage build to race day"></svg></div>
-        <div class="key"><span><i style="background:var(--red)"></i>Build</span><span><i style="background:#555"></i>Down week</span><span><i style="background:var(--horizon)"></i>Taper + race</span><span><i style="background:#fff;height:3px;vertical-align:3px"></i>Long run</span></div>
+        <div class="key"><span><i style="background:var(--red)"></i>Build</span><span><i style="background:#ff8a75"></i>Easy week (intensity down)</span><span><i style="background:#555"></i>Deload (mileage down)</span><span><i style="background:var(--horizon)"></i>Taper + race</span><span><i style="background:#fff;height:3px;vertical-align:3px"></i>Long run</span></div>
       </div>
     </div>
   </div>
@@ -304,7 +304,7 @@ const RACES={
   k15:{n:'15K',mi:9.3,taper:[.7],t:[{peak:16,long:8},{peak:16,long:8},{peak:29,long:10}]},
   half:{n:'half marathon',mi:13.1,taper:[.6],t:[{peak:23,long:12},{peak:34,long:12},{peak:28.5,long:12}]},
   full:{n:'marathon',mi:26.2,taper:[.8,.65,.5],tl:[12,8],t:[{peak:36,long:20,reps:1},{peak:44,long:20,reps:2},{peak:50,long:20,reps:3}]}};
-const TIER={new:0,some:1,exp:2};
+const TIER={new:0,some:1,exp:2},GROW={new:.08,some:.12,exp:.15};
 const $=id=>document.getElementById(id);
 const r5=x=>Math.round(x*2)/2;
 const fmt=d=>d.toLocaleDateString('en-US',{month:'short',day:'numeric'});
@@ -325,7 +325,7 @@ function getMiles(){
   return {avg,acute:avg,cur:1,weeks:[avg,avg,avg,avg]};
 }
 function compute(){
-  const B=RACES[document.querySelector('input[name=dist]:checked').value],T=B.t[TIER[$('hist').value]];
+  const B=RACES[document.querySelector('input[name=dist]:checked').value],T=B.t[0],G=$('hist').value==='exp'?B.t[2]:null;
   const R={...B,...T,reps:T.reps||1,lr:Math.max(.4,T.long/T.peak+.01)};
   const mm=getMiles(),miles=mm.avg,long=Math.max(0,+$('long').value||0);
   const strength=$('str').value==='yes',hist=$('hist').value,pain=$('pain').value==='yes',lvl=+$('lvl').value;
@@ -348,17 +348,20 @@ function compute(){
     if(!red.length&&lvl>0){cap=Math.min(cap,1.15);why.push('Current pain at '+lvl+'/10, so the build is slower. Repeat any week where pain climbs.');}
   }
   if(hist!=='exp'||miles<10||$('first').value==='yes'||(pain&&lvl>0))why.push('Endurance-first plan: all easy running, no speed work. Speed comes after your first race, a year of consistent running and 10+ pain-free miles a week.');
-  const g=(cap-1)/2.5,start=Math.max(3,r5(Math.min(mm.acute,miles*cap)));
+  const baseCap=hist==='new'?1.2:1.3,g=GROW[hist]*Math.min(1,(cap-1)/(baseCap-1)),start=Math.max(3,r5(Math.min(mm.acute,miles*cap)));
   if(mm.cur>1.3)why.push('Last week was a jump (ACWR '+mm.cur.toFixed(2)+'), so the plan eases back to keep you under '+cap.toFixed(2)+'.');
   else if(mm.cur<.8&&miles>0)why.push('Last week was light compared with your average, so the plan rebuilds from where you are now.');
   if(miles<3)why.push('Under 3 miles a week: the plan starts at 3 with run/walk intervals.');
-  let L=Math.min(R.long,Math.max(long,1,r5(start*.3)),Math.max(1,start-2)),last=start;
-  if(long<r5(start*.3)&&L>long)why.push('With 3 runs a week, your long run starts at '+L+' mi so your mid-week runs don\'t outgrow it.');const h=mm.weeks.map(x=>Math.max(x,.5));
+  let L,last,h,top,wk;
   const s3=()=>h.slice(-3).reduce((a,b)=>a+b),acwr=w=>w/((s3()+w)/4);
-  plan=[];let wk=0;
+  const sim=dl=>{
+  L=Math.min(R.long,Math.max(long,1,r5(start*.3)),Math.max(1,start-2));last=start;
+  if(!dl&&long<r5(start*.3)&&L>long)why.push('With 3 runs a week, your long run starts at '+L+' mi so your mid-week runs don\'t outgrow it.');h=mm.weeks.map(x=>Math.max(x,.5));
+  plan=[];wk=0;
   while(wk<78&&!(last>=R.peak&&L>=R.long)){
     wk++;const maxW=cap*s3()/(4-cap);let w,l,type;
-    if(wk%4===0){w=r5(last*.8);l=r5(L*.8);type='down';}
+    if(dl&&wk%6===0){w=r5(last*.8);l=r5(L*.8);type='deload';}
+    else if(wk%4===0){w=last;l=r5(L);type='easy';}
     else{
       w=Math.min(R.peak,r5(Math.max(last+1,last*(1+g))),Math.max(last,Math.floor(maxW*2)/2));
       L=Math.min(R.long,Math.max(1,w-2),Math.max(L,Math.min(L+1,R.lr*w)));
@@ -367,7 +370,7 @@ function compute(){
     }
     plan.push({w,l,type,acwr:acwr(w)});h.push(w);
   }
-  const top=Math.max(last,R.peak);
+  top=Math.max(last,R.peak);
   if(plan.length)plan[plan.length-1].type='peak';
   for(let k=1;k<R.reps;k++){
     const w1=r5(top*.85);plan.push({w:w1,l:r5(R.long*.6),type:'build',acwr:acwr(w1)});h.push(w1);
@@ -377,13 +380,19 @@ function compute(){
     const isRace=i===R.taper.length-1,w=r5(top*t);
     plan.push({w,l:isRace?R.mi:(R.tl?R.tl[i]:r5(R.long*t)),type:isRace?'race':'taper',acwr:isRace?null:acwr(w)});h.push(w);
   });
+  };
+  sim(false);
+  const deloads=plan.length>12;
+  if(deloads)sim(true);
+  why.push('Every 4th week holds your mileage and drops the intensity (all easy running).'+(deloads?' Because this is a longer build, every 6th week is a true deload with about 20% less mileage.':''));
   if(clin)why.push('ACWR cap for this athlete: '+cap.toFixed(2)+'.');
   const pk=Math.max(miles,mm.acute),painNow=pain&&lvl>0;
   const cusp=!red.length&&!painNow&&pk<R.peak&&pk>=R.peak*.9&&long>=R.long*.9?{
     bridge:Math.max(1,Math.ceil(Math.max(0,R.long-long))),newbie:hist==='new'}:null;
   if(cusp)cusp.weeks=cusp.bridge+2*(R.reps-1)+R.taper.length;
   const c2=cusp;
-  return {R,cap,why,red,flag:red.length>0,miles,mm,long,cusp:c2,pk,ready:wk===0};
+  const goal=G&&G.peak>R.peak?G:null;
+  return {R,cap,why,red,flag:red.length>0,miles,mm,long,cusp:c2,pk,ready:wk===0,goal};
 }
 
 function render(){
@@ -412,10 +421,10 @@ function render(){
     const cuspBox=!c?'':'<div class="cusp"><b class="ct">You\'re on the cusp 🔥</b><p>Your recommended peak is <b>'+R.peak+' mi/week</b> and a long run of <b>'+R.long+' mi</b>. You\'re at '+o.pk+' mi/week and '+o.long+' mi, within 10%. '+(c.newbie?'Since you\'re newer to running, we\'d still follow the full build. Those extra weeks are what make the mileage stick.':'This isn\'t a hard line. If you\'re feeling good, bring your weekly mileage up to '+R.peak+(o.long<R.long?' and add about 1 mile a week to your long run until it hits '+R.long:'')+', then taper into race day'+(R.reps>1?' (after your remaining 20-milers)':'')+'. Any pain along the way, hold your mileage where it is.')+'</p></div>';
     out.innerHTML=warn+cuspBox+'<p class="lead">You need about</p><div class="big">'+total+'<small>weeks</small></div><p class="msg">'+msg+'</p>'+
       '<div class="stats"><div class="stat"><b>'+o.miles+' → '+Math.max(o.miles,R.peak)+' mi</b><span>4-wk avg → peak weekly miles</span></div><div class="stat"><b>'+R.long+' mi</b><span>Longest run before race</span></div><div class="stat"><b>'+o.mm.cur.toFixed(2)+'</b><span>Your ACWR now ('+zone(o.mm.cur)+')</span></div></div>'+
-      (o.why.length?'<ul class="notes">'+o.why.map(w=>'<li>'+esc(w)+'</li>').join('')+'</ul>':'');
+      (o.goal?'<div class="cusp" style="margin:16px 0 0"><b class="ct">Want to race stronger? 💪</b><p>You\'re race-ready at '+R.peak+' mi/week. With a year+ of running behind you, a good next goal is building on to <b>'+o.goal.peak+' mi/week</b> and a long run of <b>'+o.goal.long+' mi</b>'+(o.goal.reps>1?' ('+o.goal.reps+' long runs at that distance)':'')+' before race day, if your body is feeling good.</p></div>':'')+(o.why.length?'<ul class="notes">'+o.why.map(w=>'<li>'+esc(w)+'</li>').join('')+'</ul>':'');
   }
   $('chartWrap').hidden=!showChart;$('plan').hidden=!showChart||!clin;$('phases').hidden=!showChart;
-  const lbl={build:'Build',peak:'Peak week',down:'Down week',taper:'Taper',race:'Race week'};
+  const lbl={build:'Build',peak:'Peak week',easy:'Easy week',deload:'Deload week',taper:'Taper',race:'Race week'};
   const builds=plan.filter(p=>p.type==='build'||p.type==='peak').length,gentle=o.cap<=1.15||$('hist').value==='new';
   const endur=$('hist').value!=='exp'||getMiles().avg<10||$('first').value==='yes'||($('pain').value==='yes'&&+$('lvl').value>0);
   $('effort').innerHTML=endur?'<b>Easy</b> = you can hold a conversation (RPE 3–4). Every run in this plan is easy: building your aerobic base is the goal.':'<b>Easy</b> = you can hold a conversation (RPE 3–4) · <b>Comfortably hard</b> = short phrases only (RPE 6–7) · <b>Strides</b> = 20 sec smooth and quick, full walk back';
@@ -429,7 +438,8 @@ function render(){
     }else{
       const l=Math.min(p.l,Math.max(1,p.w-2)),rem=p.w-l;let b=Math.max(1,r5(Math.min(rem*.6,l))),a=Math.max(1,r5(rem-b));if(a>b){b=r5(rem/2);a=Math.max(1,r5(rem-b));}
       let t2,d2;
-      if(p.type==='down'){t2='Easy';d2='Down week. Recover and let the last 3 weeks sink in.';}
+      if(p.type==='easy'){t2='Easy';d2='Easy week: same mileage, intensity down. Let the last 3 weeks sink in.';}
+      else if(p.type==='deload'){t2='Easy';d2='Deload week: about 20% less mileage so your body can absorb the build.';}
       else if(p.type==='taper'){t2=endur?'Easy':'Easy + 4 strides';d2=endur?'Volume drops. Stay relaxed.':'Volume drops, a little pop stays.';}
       else if(endur||p.type==='peak'&&R.mi>20){t2='Easy';d2='Conversational pace. Building your aerobic base is the work right now.';}
       else{bi++;const ph=bi/builds;
@@ -437,12 +447,12 @@ function render(){
         else if(ph<=.67||gentle){t2='Fartlek';d2='After a 10 min warm-up: 6–8 × 1 min comfortably hard, 1–2 min easy.';}
         else{t2='Tempo';d2='After a 10 min warm-up: '+(R.mi>=13?'20–30':'12–20')+' min comfortably hard, then cool down.';}}
       const lt=p.type==='taper'?'Shorter long run':p.type==='peak'?'Peak long run':'Long run, easy';
-      const ld=p.type==='down'?'Shorter this week. Easy pace.':(l>=8?'Easy pace. Practice your fueling and hydration.':'Easy pace the whole way. Walk breaks are fine.');
+      const ld=p.type==='deload'?'Shorter this week. Easy pace.':p.type==='easy'?'Same distance, keep it relaxed.':(l>=8?'Easy pace. Practice your fueling and hydration.':'Easy pace the whole way. Walk breaks are fine.');
       runs=card(1,a,'Easy','Conversational pace.')+card(2,b,t2,d2)+card(3,l,lt,ld);
     }
     return '<div class="wk '+p.type+'"><div class="wh"><b>Week '+(i+1)+'</b><span>'+fmt(p.d)+' · '+lbl[p.type]+' · '+tot+' mi'+(clin&&p.acwr!=null?' · <span class="'+(p.acwr>1.3?'hot':'')+'">ACWR '+p.acwr.toFixed(2)+'</span>':'')+'</span></div><div class="runs">'+runs+'</div></div>';
   }).join('');
-  const n=plan.length,seg=[];plan.forEach((p,i)=>{const k=p.type==='down'?'build':p.type;const last=seg[seg.length-1];if(last&&last.k===k)last.e=i+1;else seg.push({k,s:i+1,e:i+1});});
+  const n=plan.length,seg=[];plan.forEach((p,i)=>{const k=p.type==='easy'||p.type==='deload'?'build':p.type;const last=seg[seg.length-1];if(last&&last.k===k)last.e=i+1;else seg.push({k,s:i+1,e:i+1});});
   const nm={build:'Build',peak:'Peak',taper:'Taper',race:'Race week'},cl={build:'#ff3a20',peak:'#fff',taper:'#b7b4ea',race:'#b7b4ea'};
   const merged=[];seg.forEach(x=>{const m=merged.find(y=>y.k===x.k);if(m){m.e=x.e;m.n+=x.e-x.s+1;}else merged.push({...x,n:x.e-x.s+1});});
   $('phases').innerHTML='<div class="pbar">'+merged.map(x=>'<span style="flex:'+x.n+';background:'+cl[x.k]+'"></span>').join('')+'</div><div class="plab">'+merged.map(x=>'<span><b>'+nm[x.k]+'</b> '+(x.s===x.e?'week '+x.s:'weeks '+x.s+'–'+x.e)+'</span>').join('')+'</div>';
@@ -455,7 +465,7 @@ function draw(){
   const m={l:30,r:6,t:14,b:24},n=plan.length,iw=W-m.l-m.r,ih=H-m.t-m.b;
   const max=Math.ceil(Math.max(...plan.map(p=>Math.max(p.w,p.l)))/5)*5||5;
   const y=v=>m.t+ih-v/max*ih,bw=iw/n,gap=Math.min(4,bw*.22);
-  const col={build:'#ff3a20',peak:'#ff3a20',down:'#555',taper:'#b7b4ea',race:'#b7b4ea'};
+  const col={build:'#ff3a20',peak:'#ff3a20',easy:'#ff8a75',deload:'#555',taper:'#b7b4ea',race:'#b7b4ea'};
   let g='';
   [0,max/2,max].forEach(v=>{g+='<line x1="'+m.l+'" x2="'+(W-m.r)+'" y1="'+y(v)+'" y2="'+y(v)+'" stroke="#2a2a2a"/><text x="'+(m.l-6)+'" y="'+(y(v)+4)+'" text-anchor="end">'+v+'</text>';});
   plan.forEach((p,i)=>{g+='<rect x="'+(m.l+i*bw+gap/2)+'" y="'+y(p.w)+'" width="'+Math.max(1,bw-gap)+'" height="'+(y(0)-y(p.w))+'" rx="2" fill="'+col[p.type]+'"/>';});

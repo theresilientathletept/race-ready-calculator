@@ -215,7 +215,7 @@ footer{padding:32px var(--gr) 32px var(--gl);border-top:1px solid var(--line)}
           </div>
           <label class="f" for="long">Longest run in the last 4 weeks (mi)<input type="number" id="long" min="0" max="30" step="0.5" value="3" inputmode="decimal"></label>
           <div class="grid2">
-            <label class="f" for="hist">Running consistently for<select id="hist"><option value="new">Under 3 months</option><option value="some" selected>3–12 months</option><option value="exp">1 year+</option></select></label>
+            <label class="f" for="hist">Running consistently for<select id="hist"><option value="new">Under 3 months</option><option value="some" selected>3–12 months</option><option value="exp">1–3 years</option><option value="adv">3+ years</option></select></label>
             <label class="f" for="str">Strength train 2x a week?<select id="str"><option value="yes">Yes</option><option value="no" selected>Not yet</option></select></label>
           </div>
         </div>
@@ -304,7 +304,7 @@ const RACES={
   k15:{n:'15K',mi:9.3,taper:[.7],t:[{peak:16,long:8},{peak:16,long:8},{peak:29,long:10}]},
   half:{n:'half marathon',mi:13.1,taper:[.6],t:[{peak:23,long:12},{peak:34,long:12},{peak:28.5,long:12}]},
   full:{n:'marathon',mi:26.2,taper:[.8,.65,.5],tl:[12,8],t:[{peak:36,long:20,reps:1},{peak:44,long:20,reps:2},{peak:50,long:20,reps:3}]}};
-const TIER={new:0,some:1,exp:2},GROW={new:.08,some:.12,exp:.15};
+const TIER={new:0,some:1,exp:2,adv:2},GROW={new:.08,some:.12,exp:.15,adv:.2};
 const $=id=>document.getElementById(id);
 const r5=x=>Math.round(x*2)/2;
 const fmt=d=>d.toLocaleDateString('en-US',{month:'short',day:'numeric'});
@@ -325,15 +325,16 @@ function getMiles(){
   return {avg,acute:avg,cur:1,weeks:[avg,avg,avg,avg]};
 }
 function compute(){
-  const B=RACES[document.querySelector('input[name=dist]:checked').value],T=B.t[0],G=$('hist').value==='exp'?B.t[2]:null;
+  const B=RACES[document.querySelector('input[name=dist]:checked').value],T=B.t[0],G=/exp|adv/.test($('hist').value)?B.t[2]:null;
   const R={...B,...T,reps:T.reps||1,lr:Math.max(.4,T.long/T.peak+.01)};
   const mm=getMiles(),miles=mm.avg,long=Math.max(0,+$('long').value||0);
   const strength=$('str').value==='yes',hist=$('hist').value,pain=$('pain').value==='yes',lvl=+$('lvl').value;
-  let cap=1.3;const why=[];
-  if(hist==='new'){cap=Math.min(cap,1.2);why.push('Running under 3 months, so the build is a little slower.');}
+  const CAPS={new:1.15,some:1.2,exp:1.2,adv:1.25};let cap=CAPS[hist];const why=[];
+  if(hist==='adv')why.push('3+ years of running: your build can move faster (ACWR cap 1.25, up to about 20% more mileage per week and 1.5 more miles on your long run).');
+  if(hist==='new'){why.push('Running under 3 months, so the build is a little slower.');}
   if(clin){
     const miss=[!strength,!$('lsi').checked,!$('calf').checked,!$('rsi').checked,$('inj').checked].filter(Boolean).length;
-    if(miss){cap=Math.max(1.15,cap-.03*miss);why.push(miss+' testing flag'+(miss>1?'s':'')+' lowered the cap.');}
+    if(miss){cap=Math.max(cap-.05,cap-.01*miss);why.push(miss+' testing flag'+(miss>1?'s':'')+' lowered the cap.');}
   }else if(!strength)why.push('Not strength training yet? Adding 2 sessions a week is one of the most useful things you can do for this build.');
   const limit=clin?($('tissue').value==='joint'?2:5):2;
   const red=[];
@@ -345,10 +346,10 @@ function compute(){
     if($('daily').checked)red.push('Pain interrupts walking, sleep or daily life');
     if($('nerve').checked)red.push('Numbness or tingling');
     if($('swell').checked)red.push('Swelling');
-    if(!red.length&&lvl>0){cap=Math.min(cap,1.15);why.push('Current pain at '+lvl+'/10, so the build is slower. Repeat any week where pain climbs.');}
+    if(!red.length&&lvl>0){cap=Math.round((cap-.05)*100)/100;why.push('Current pain at '+lvl+'/10, so the build is slower. Repeat any week where pain climbs.');}
   }
-  if(hist!=='exp'||miles<10||$('first').value==='yes'||(pain&&lvl>0))why.push('Endurance-first plan: all easy running, no speed work. Speed comes after your first race, a year of consistent running and 10+ pain-free miles a week.');
-  const baseCap=hist==='new'?1.2:1.3,g=GROW[hist]*Math.min(1,(cap-1)/(baseCap-1)),start=Math.max(3,r5(Math.min(mm.acute,miles*cap)));
+  if(!/exp|adv/.test(hist)||miles<10||$('first').value==='yes'||(pain&&lvl>0))why.push('Endurance-first plan: all easy running, no speed work. Speed comes after your first race, a year of consistent running and 10+ pain-free miles a week.');
+  const baseCap=CAPS[hist],g=GROW[hist]*Math.min(1,(cap-1)/(baseCap-1)),start=Math.max(3,r5(Math.min(mm.acute,miles*cap)));
   if(mm.cur>1.3)why.push('Last week was a jump (ACWR '+mm.cur.toFixed(2)+'), so the plan eases back to keep you under '+cap.toFixed(2)+'.');
   else if(mm.cur<.8&&miles>0)why.push('Last week was light compared with your average, so the plan rebuilds from where you are now.');
   if(miles<3)why.push('Under 3 miles a week: the plan starts at 3 with run/walk intervals.');
@@ -364,7 +365,7 @@ function compute(){
     else if(wk%4===0){w=last;l=r5(L);type='easy';}
     else{
       w=Math.min(R.peak,r5(Math.max(last+1,last*(1+g))),Math.max(last,Math.floor(maxW*2)/2));
-      L=Math.min(R.long,Math.max(1,w-2),Math.max(L,Math.min(L+1,R.lr*w)));
+      L=Math.min(R.long,Math.max(1,w-2),Math.max(L,Math.min(L+(hist==='adv'?1.5:1),R.lr*w)));
       if(L<R.long)w=Math.max(Math.min(last,w),Math.min(w,r5(L*2.8)));
       l=r5(L);last=w;type='build';
     }
@@ -426,7 +427,7 @@ function render(){
   $('chartWrap').hidden=!showChart;$('plan').hidden=!showChart||!clin;$('phases').hidden=!showChart;
   const lbl={build:'Build',peak:'Peak week',easy:'Easy week',deload:'Deload week',taper:'Taper',race:'Race week'};
   const builds=plan.filter(p=>p.type==='build'||p.type==='peak').length,gentle=o.cap<=1.15||$('hist').value==='new';
-  const endur=$('hist').value!=='exp'||getMiles().avg<10||$('first').value==='yes'||($('pain').value==='yes'&&+$('lvl').value>0);
+  const endur=!/exp|adv/.test($('hist').value)||getMiles().avg<10||$('first').value==='yes'||($('pain').value==='yes'&&+$('lvl').value>0);
   $('effort').innerHTML=endur?'<b>Easy</b> = you can hold a conversation (RPE 3–4). Every run in this plan is easy: building your aerobic base is the goal.':'<b>Easy</b> = you can hold a conversation (RPE 3–4) · <b>Comfortably hard</b> = short phrases only (RPE 6–7) · <b>Strides</b> = 20 sec smooth and quick, full walk back';
   let bi=0;
   const card=(n,mi,t,d)=>'<div class="run'+(n===3?' lr':'')+'"><span class="rn">'+['','Short run','Medium run','Long run'][n]+'</span><b>'+(typeof mi==='number'?mi+' mi':mi)+'</b><span class="rt">'+t+'</span><span class="rd">'+d+'</span></div>';
